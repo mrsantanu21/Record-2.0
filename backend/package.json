@@ -10,6 +10,9 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "tsx --test src/tests/*.test.ts"
   },
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "dependencies": {
     "@google/genai": "^3.12.0",
     "@types/multer": "^2.3.0",
@@ -18,12 +21,12 @@
     "express": "^4.21.2",
     "jose": "^6.2.2",
     "multer": "^2.5.0",
+    "tsx": "^4.19.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
-    "tsx": "^4.19.2",
     "typescript": "^5.7.2"
   }
 }

@@ -43,8 +43,8 @@ if (distDir) {
   });
 }
 
-const server = app.listen(PORT, () => {
-  console.log(`[Record 2.0 API] Listening on http://localhost:${PORT}`);
+const server = app.listen(PORT, '0.0.0.0', () => {
+  console.log(`[Record 2.0 API] Listening on http://0.0.0.0:${PORT}`);
   console.log(`[Record 2.0 API] SQLite database: ${DB_PATH}`);
   console.log(
     `[Record 2.0 API] Gemini integration: ${process.env.GEMINI_API_KEY?.trim() ? 'configured' : 'UNAVAILABLE (missing GEMINI_API_KEY)'}`,
