@@ -27,6 +27,8 @@ backups/
 uploads/
 private/
 storage/uploads/
+backend/storage/*
+!backend/storage/.gitkeep
 
 # Logs
 logs/

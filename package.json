@@ -3,23 +3,29 @@
   "private": true,
   "version": "2.0.0",
   "type": "module",
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
   "scripts": {
-    "dev": "concurrently -n api,web -c blue,green \"npm run dev:server\" \"npm run dev:client\"",
-    "dev:client": "vite",
-    "dev:server": "tsx watch server/index.ts",
-    "build": "vite build",
-    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.server.json",
-    "preview": "vite preview",
-    "test": "tsx --test server/tests/*.test.ts"
+    "dev": "concurrently -n api,web -c blue,green \"npm run dev:backend\" \"npm run dev:frontend\"",
+    "dev:frontend": "npm --workspace=frontend run dev",
+    "dev:backend": "npm --workspace=backend run dev",
+    "build": "npm --workspace=frontend run build && npm --workspace=backend run build",
+    "build:frontend": "npm --workspace=frontend run build",
+    "build:backend": "npm --workspace=backend run build",
+    "start": "npm --workspace=backend run start",
+    "typecheck": "npm --workspace=frontend run typecheck && npm --workspace=backend run typecheck",
+    "test": "npm --workspace=backend run test"
   },
   "dependencies": {
     "@google/genai": "^3.12.0",
-    "@supabase/supabase-js": "^2.120.1",
+    "@supabase/supabase-js": "^2.103.3",
     "@types/multer": "^2.3.0",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
-    "jose": "^6.3.1",
+    "jose": "^6.2.2",
     "multer": "^2.5.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
