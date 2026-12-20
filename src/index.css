@@ -1,0 +1,82 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Record 2.0 Design System Tokens (Google Stitch 16715115781815499070) */
+:root {
+  color-scheme: light;
+  --color-deep-navy: 16 27 53;
+  --color-on-deep-navy: 255 255 255;
+  --color-primary: 37 99 235;        /* #2563eb */
+  --color-on-primary: 255 255 255;
+  --color-light-blue: 219 225 255;   /* #dbe1ff */
+  --color-on-light-blue: 16 27 53;
+  --color-background: 248 250 252;
+  --color-on-background: 42 42 42;   /* #2a2a2a */
+  --color-surface: 255 255 255;      /* #ffffff */
+  --color-on-surface: 42 42 42;
+  --color-surface-subtle: 241 245 249;
+  --color-on-surface-subtle: 71 85 105;
+  --color-primary-text: 42 42 42;
+  --color-secondary-text: 100 116 139; /* #64748b */
+  --color-muted-text: 148 163 184;
+  --color-border: 226 232 240;
+  --color-border-strong: 203 213 225;
+  --color-success: 22 163 106;
+  --color-on-success: 255 255 255;
+  --color-success-bg: 236 253 245;
+  --color-on-success-bg: 6 95 70;
+  --color-warning: 217 119 6;        /* #d97706 */
+  --color-on-warning: 42 23 0;       /* #2a1700 */
+  --color-warning-bg: 255 238 222;   /* #ffeede */
+  --color-on-warning-bg: 146 64 14;
+  --color-danger: 220 38 38;
+  --color-on-danger: 255 255 255;
+  --color-danger-bg: 254 242 242;
+  --color-on-danger-bg: 153 27 27;
+}
+
+.dark {
+  color-scheme: dark;
+  --color-deep-navy: 226 232 240;
+  --color-on-deep-navy: 11 17 32;
+  --color-primary: 79 131 247;
+  --color-on-primary: 255 255 255;
+  --color-light-blue: 23 37 84;
+  --color-on-light-blue: 191 219 254;
+  --color-background: 11 17 32;
+  --color-on-background: 226 232 240;
+  --color-surface: 17 24 39;
+  --color-on-surface: 241 245 249;
+  --color-surface-subtle: 30 41 59;
+  --color-on-surface-subtle: 203 213 225;
+  --color-primary-text: 241 245 249;
+  --color-secondary-text: 148 163 184;
+  --color-muted-text: 100 116 139;
+  --color-border: 30 41 59;
+  --color-border-strong: 51 65 85;
+  --color-success: 34 197 94;
+  --color-on-success: 255 255 255;
+  --color-success-bg: 6 78 59;
+  --color-on-success-bg: 167 243 208;
+  --color-warning: 245 158 11;
+  --color-on-warning: 11 17 32;
+  --color-warning-bg: 120 53 15;
+  --color-on-warning-bg: 253 230 138;
+  --color-danger: 248 113 113;
+  --color-on-danger: 255 255 255;
+  --color-danger-bg: 127 29 29;
+  --color-on-danger-bg: 254 202 202;
+}
+
+.material-symbols-outlined {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+}
