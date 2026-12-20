@@ -1,22 +1,46 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { NotificationCenter } from './components/NotificationCenter';
+import { AuthProvider } from './context/AuthContext';
+import { NotificationProvider } from './context/NotificationContext';
+import { ReportProvider } from './context/ReportContext';
+import { ThemeProvider } from './context/ThemeContext';
+import { AdaptiveConversation } from './pages/AdaptiveConversation';
+import { AuthCallback } from './pages/AuthCallback';
+import { CoordinatorWorkspace } from './pages/CoordinatorWorkspace';
+import { MyReports } from './pages/MyReports';
+import { RapidEvidenceReporting } from './pages/RapidEvidenceReporting';
+import { ReportPreview } from './pages/ReportPreview';
+import { ReportTracking } from './pages/ReportTracking';
+import { SubmissionSuccess } from './pages/SubmissionSuccess';
+import { WelcomeHome } from './pages/WelcomeHome';
+
 export function App() {
   return (
-    <main className="min-h-screen bg-background text-on-background flex items-center justify-center p-6">
-      <div className="max-w-md w-full bg-surface border border-border rounded-lg p-6 shadow-sm">
-        <div className="flex items-center gap-2 text-primary font-label text-label-md mb-2">
-          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-            verified_user
-          </span>
-          <span>RECORD 2.0</span>
-        </div>
-        <h1 className="font-headline text-headline-md text-primary-text mb-2">
-          Foundation Ready
-        </h1>
-        <p className="text-body-md text-secondary-text">
-          Phase 3 scaffolding is initialized with React, TypeScript, Vite, Tailwind CSS, and
-          Public Sans design tokens.
-        </p>
-      </div>
-    </main>
+    <ThemeProvider>
+      <AuthProvider>
+        <NotificationProvider>
+          <ReportProvider>
+            <BrowserRouter>
+              <Routes>
+                <Route path="/" element={<WelcomeHome />} />
+                <Route path="/report" element={<Navigate to="/" replace />} />
+                <Route path="/report/rapid" element={<RapidEvidenceReporting />} />
+                <Route path="/report/conversation" element={<AdaptiveConversation />} />
+                <Route path="/report/preview" element={<ReportPreview />} />
+                <Route path="/report/success/:code?" element={<SubmissionSuccess />} />
+                <Route path="/track/:code?" element={<ReportTracking />} />
+                <Route path="/my-reports" element={<MyReports />} />
+                <Route path="/coordinator" element={<CoordinatorWorkspace />} />
+                <Route path="/auth/callback" element={<AuthCallback />} />
+                <Route path="/auth/reset-password" element={<AuthCallback resetPassword />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+              <NotificationCenter />
+            </BrowserRouter>
+          </ReportProvider>
+        </NotificationProvider>
+      </AuthProvider>
+    </ThemeProvider>
   );
 }
 
