@@ -142,6 +142,8 @@ export function AdaptiveConversation() {
         const result = await analyzeProblemApi({
           description: `${desc}${answeredSummary}`.slice(0, 4000),
           location: draft.location.trim() || undefined,
+          locationConfirmed: Boolean(draft.location.trim()),
+          knownAnswers: draft.answers,
           attachmentIds: draft.attachments.map((a) => a.id),
           categoryOverride,
         });

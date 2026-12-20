@@ -85,6 +85,8 @@ export type UploadedAttachment = z.infer<typeof UploadedAttachmentSchema>;
 export const AiAnalyzeRequestSchema = z.object({
   description: z.string().trim().min(3, 'Please describe the problem in at least a few words.').max(4000),
   location: z.string().trim().max(300).optional(),
+  locationConfirmed: z.boolean().optional(),
+  knownAnswers: z.record(z.string(), z.union([z.string(), z.array(z.string())])).optional(),
   attachmentIds: z.array(z.string().min(1)).max(10).optional().default([]),
   categoryOverride: z.string().trim().min(1).max(120).optional(),
 });
@@ -203,6 +205,7 @@ export interface IncidentRecord {
   attachments: UploadedAttachment[];
   status: IncidentStatus;
   aiSource: string;
+  reporterUserId?: string | null;
   reviewLocked: boolean;
   canDelete: boolean;
   isTestData: boolean;

@@ -12,6 +12,8 @@ export { GeminiServiceError as AiServiceError, GeminiServiceError };
 export async function analyzeProblem(input: {
   description: string;
   location?: string;
+  locationConfirmed?: boolean;
+  knownAnswers?: Record<string, string | string[]>;
   attachments?: StoredAttachmentRow[];
   uploadsDir: string;
   categoryOverride?: string;

@@ -91,9 +91,49 @@ export async function getHealth(): Promise<{
   return handleJson(res);
 }
 
+export async function reverseGeocodeApi(
+  lat: number,
+  lon: number,
+): Promise<{
+  formattedAddress: string | null;
+  locality: string | null;
+  district: string | null;
+  state: string | null;
+  postalCode: string | null;
+  fallback: boolean;
+}> {
+  try {
+    const res = await fetch(
+      apiUrl(`/api/location/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`),
+    );
+    if (!res.ok) {
+      return {
+        formattedAddress: null,
+        locality: null,
+        district: null,
+        state: null,
+        postalCode: null,
+        fallback: true,
+      };
+    }
+    return handleJson(res);
+  } catch {
+    return {
+      formattedAddress: null,
+      locality: null,
+      district: null,
+      state: null,
+      postalCode: null,
+      fallback: true,
+    };
+  }
+}
+
 export async function analyzeProblemApi(payload: {
   description: string;
   location?: string;
+  locationConfirmed?: boolean;
+  knownAnswers?: Record<string, string | string[]>;
   attachmentIds?: string[];
   categoryOverride?: string;
 }): Promise<AiAnalysisResponse> {
@@ -162,10 +202,15 @@ export async function fetchProtectedAttachmentBlobUrl(
 
 export async function createIncidentApi(
   payload: CreateIncidentRequest,
+  accessToken?: string,
 ): Promise<IncidentRecord> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (accessToken) {
+    headers.Authorization = `Bearer ${accessToken}`;
+  }
   const res = await fetch(apiUrl('/api/incidents'), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(payload),
   });
   return handleJson<IncidentRecord>(res);
@@ -186,12 +231,15 @@ export async function listIncidentsApi(params?: {
   q?: string;
   codes?: string[];
   coordinatorCode?: string;
+  accessToken?: string;
 }): Promise<IncidentRecord[]> {
   const sp = new URLSearchParams();
   if (params?.status && params.status !== 'all') sp.set('status', params.status);
   if (params?.q?.trim()) sp.set('q', params.q.trim());
   if (params?.coordinatorCode) {
     sp.set('scope', 'coordinator');
+  } else if (params?.accessToken) {
+    sp.set('scope', 'mine');
   } else if (params?.codes && params.codes.length > 0) {
     sp.set('codes', params.codes.join(','));
   }
@@ -199,6 +247,8 @@ export async function listIncidentsApi(params?: {
   const headers: Record<string, string> = {};
   if (params?.coordinatorCode) {
     headers['X-Coordinator-Code'] = params.coordinatorCode;
+  } else if (params?.accessToken) {
+    headers.Authorization = `Bearer ${params.accessToken}`;
   }
 
   const qs = sp.toString();
@@ -255,6 +305,7 @@ export async function addInternalNoteApi(
 export async function deleteIncidentApi(
   idOrCode: string,
   trackingCode: string,
+  accessToken?: string,
 ): Promise<{
   ok: boolean;
   deletedId: string;
@@ -262,12 +313,16 @@ export async function deleteIncidentApi(
   message: string;
   fileCleanupWarnings?: string[];
 }> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Tracking-Code': trackingCode,
+  };
+  if (accessToken) {
+    headers.Authorization = `Bearer ${accessToken}`;
+  }
   const res = await fetch(apiUrl(`/api/incidents/${encodeURIComponent(idOrCode)}`), {
     method: 'DELETE',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Tracking-Code': trackingCode,
-    },
+    headers,
     body: JSON.stringify({ trackingCode }),
   });
   return handleJson(res);

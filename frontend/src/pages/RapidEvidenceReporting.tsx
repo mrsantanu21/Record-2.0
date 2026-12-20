@@ -372,6 +372,8 @@ export function RapidEvidenceReporting() {
       const result = await analyzeProblemApi({
         description: trimmedDesc,
         location: draft.location.trim() || undefined,
+        locationConfirmed: Boolean(draft.location.trim()),
+        knownAnswers: draft.answers,
         attachmentIds: draft.attachments.map((a) => a.id),
       });
       if (!mountedRef.current) return;

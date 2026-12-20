@@ -335,6 +335,8 @@ export class GeminiService {
   async analyzeIncident(input: {
     description: string;
     location?: string;
+    locationConfirmed?: boolean;
+    knownAnswers?: Record<string, string | string[]>;
     attachments?: StoredAttachmentRow[];
     uploadsDir: string;
     categoryOverride?: string;
@@ -342,15 +344,24 @@ export class GeminiService {
     const attachments = input.attachments ?? [];
     const imageParts = buildImageParts(attachments, input.uploadsDir);
     const nonImageNames = attachments.filter((a) => !a.isImage).map((a) => a.originalName);
+    const knownEntries = Object.entries(input.knownAnswers ?? {}).filter(([, val]) =>
+      Array.isArray(val) ? val.length > 0 : typeof val === 'string' && val.trim().length > 0,
+    );
 
     const prompt = `
 You are Record AI, the multimodal problem-intake engine for Record (a Universal Problem Reporting & Response Coordination Platform).
 Analyze the user's description${imageParts.length > 0 ? ` and the ${imageParts.length} attached photograph(s)` : ''}.
 
 User description: "${input.description}"
-${input.location ? `User-provided location: "${input.location}"` : ''}
+${input.location ? `User-provided location: "${input.location}"${input.locationConfirmed ? ' (already confirmed by user)' : ' (unconfirmed/detected)'}` : ''}
 ${input.categoryOverride ? `User-selected category override: "${input.categoryOverride}" (Use this category and tailor the follow-up components, questions, and safety notice to this category while staying strictly grounded in the description and images.)` : ''}
 ${nonImageNames.length > 0 ? `Attached non-image documents: ${nonImageNames.join(', ')}` : ''}
+${knownEntries.length > 0 ? `Already collected answers (DO NOT ask again): ${JSON.stringify(Object.fromEntries(knownEntries))}` : ''}
+
+Additional context rules:
+- If location is already confirmed by the user, do NOT generate a "location_confirmation" question; focus only on missing critical safety, impact, or context details.
+- Do NOT repeat questions whose answers are already present in "Already collected answers".
+- Never assume the incident occurred at the current reporting time unless the user states it.
 
 ${COMPONENT_REGISTRY_PROMPT}
 `;

@@ -6,6 +6,7 @@ import { LoadingState } from '../components/LoadingState';
 import { ReporterHeader } from '../components/ReporterHeader';
 import { StatusBadge, UrgencyBadge } from '../components/StatusBadge';
 import { useNotifications } from '../context/NotificationContext';
+import { useAuth } from '../context/AuthContext';
 import { useReportDraft } from '../context/ReportContext';
 import { deleteIncidentApi, listIncidentsApi } from '../lib/api';
 import { formatShortDate } from '../lib/voiceAndGeo';
@@ -21,6 +22,7 @@ const STATUS_FILTERS: Array<'all' | IncidentStatus> = [
 
 export function MyReports() {
   const { notify } = useNotifications();
+  const { user, loading: authLoading, getAccessToken } = useAuth();
   const { myReportCodes, forgetSubmittedCode } = useReportDraft();
 
   const normalizedCodes = useMemo(() => {
@@ -49,7 +51,8 @@ export function MyReports() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const loadReports = useCallback(async () => {
-    if (normalizedCodes.length === 0) {
+    if (authLoading) return;
+    if (normalizedCodes.length === 0 && !user) {
       setReports([]);
       setError(null);
       setLoading(false);
@@ -59,25 +62,36 @@ export function MyReports() {
     setLoading(true);
     setError(null);
     try {
-      const list = await listIncidentsApi({ codes: normalizedCodes });
-      const returnedSet = new Set(list.map((r) => r.trackingCode.toUpperCase()));
-      const stale = normalizedCodes.filter((c) => !returnedSet.has(c));
+      const token = user ? await getAccessToken() : null;
+      const [localList, accountList] = await Promise.all([
+        normalizedCodes.length > 0 ? listIncidentsApi({ codes: normalizedCodes }) : Promise.resolve([]),
+        token ? listIncidentsApi({ accessToken: token }) : Promise.resolve([]),
+      ]);
 
-      if (stale.length > 0) {
-        setStaleCodesRemoved(stale);
-        for (const s of stale) {
-          forgetSubmittedCode(s);
+      if (normalizedCodes.length > 0) {
+        const returnedLocalSet = new Set(localList.map((r) => r.trackingCode.toUpperCase()));
+        const stale = normalizedCodes.filter((c) => !returnedLocalSet.has(c));
+        if (stale.length > 0) {
+          setStaleCodesRemoved(stale);
+          for (const s of stale) {
+            forgetSubmittedCode(s);
+          }
         }
       }
 
-      setReports(list);
+      const merged = new Map<string, IncidentRecord>();
+      for (const item of accountList) merged.set(item.id, item);
+      for (const item of localList) {
+        if (!merged.has(item.id)) merged.set(item.id, item);
+      }
+      setReports(Array.from(merged.values()));
     } catch (err) {
       setError((err as Error).message || 'Unable to load reports from the server.');
     } finally {
       setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [normalizedCodes.join(',')]);
+  }, [normalizedCodes.join(','), user?.id, authLoading]);
 
   useEffect(() => {
     void loadReports();
@@ -100,7 +114,8 @@ export function MyReports() {
     setDeleting(true);
     setDeleteError(null);
     try {
-      await deleteIncidentApi(deleteTarget.id, deleteTarget.trackingCode);
+      const token = user ? await getAccessToken() : null;
+      await deleteIncidentApi(deleteTarget.id, deleteTarget.trackingCode, token ?? undefined);
       const removedCode = deleteTarget.trackingCode;
       forgetSubmittedCode(removedCode);
       setReports((prev) => prev.filter((r) => r.id !== deleteTarget.id));

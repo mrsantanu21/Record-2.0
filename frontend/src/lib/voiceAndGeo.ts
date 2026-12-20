@@ -1,3 +1,5 @@
+import { reverseGeocodeApi } from './api';
+
 export interface VoiceCaptureController {
   supported: boolean;
   start: (
@@ -124,10 +126,25 @@ export function detectBrowserLocation(): Promise<string> {
     }
 
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const lat = pos.coords.latitude.toFixed(5);
-        const lng = pos.coords.longitude.toFixed(5);
-        resolve(`${lat}, ${lng} (GPS)`);
+      async (pos) => {
+        const latNum = pos.coords.latitude;
+        const lngNum = pos.coords.longitude;
+        const lat = latNum.toFixed(5);
+        const lng = lngNum.toFixed(5);
+        const acc =
+          typeof pos.coords.accuracy === 'number' && Number.isFinite(pos.coords.accuracy)
+            ? ` (±${Math.round(pos.coords.accuracy)}m)`
+            : '';
+        try {
+          const geo = await reverseGeocodeApi(latNum, lngNum);
+          if (!geo.fallback && geo.formattedAddress) {
+            resolve(`${geo.formattedAddress} [GPS ${lat}, ${lng}${acc}]`);
+            return;
+          }
+        } catch {
+          // Fall back cleanly to raw coordinates
+        }
+        resolve(`${lat}, ${lng}${acc} (GPS)`);
       },
       (err) => {
         if (err.code === err.PERMISSION_DENIED) {

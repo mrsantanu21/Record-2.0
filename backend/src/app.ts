@@ -30,7 +30,57 @@ import {
 } from './db.js';
 import { AiServiceError, analyzeProblem, structureReport } from './ai.js';
 import { createRateLimiter } from './middleware/rateLimiter.js';
+import {
+  createSupabaseJwtVerifier,
+  type SupabaseAuthConfig,
+} from './middleware/supabaseAuth.js';
 import { defaultGeminiService } from './services/geminiService.js';
+
+export interface ReverseGeocodeResult {
+  formattedAddress: string | null;
+  locality: string | null;
+  district: string | null;
+  state: string | null;
+  postalCode: string | null;
+  fallback: boolean;
+}
+
+async function defaultReverseGeocode(lat: number, lon: number): Promise<ReverseGeocodeResult> {
+  const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&zoom=18&addressdetails=1`;
+  const res = await fetch(url, {
+    headers: {
+      'User-Agent': 'Record-2.0-Incident-Platform/2.0 (reverse-geocode)',
+      Accept: 'application/json',
+    },
+    signal: AbortSignal.timeout(4000),
+  });
+  if (!res.ok) {
+    throw new Error(`Nominatim HTTP ${res.status}`);
+  }
+  const data = (await res.json()) as {
+    display_name?: string;
+    address?: Record<string, string | undefined>;
+  };
+  const addr = data.address ?? {};
+  const locality = addr.suburb || addr.neighbourhood || addr.village || addr.town || addr.city || null;
+  const district = addr.city_district || addr.county || addr.state_district || null;
+  const state = addr.state || null;
+  const postalCode = addr.postcode || null;
+  const parts = [addr.road, locality, district, state, postalCode].filter(
+    (p): p is string => Boolean(p && p.trim()),
+  );
+  const formattedAddress =
+    parts.length > 0 ? parts.join(', ') : data.display_name?.trim() || null;
+
+  return {
+    formattedAddress,
+    locality,
+    district,
+    state,
+    postalCode,
+    fallback: !formattedAddress,
+  };
+}
 
 const ALLOWED_IMAGE_MIME = new Set([
   'image/jpeg',
@@ -141,6 +191,8 @@ export function createApp(options: {
   coordinatorAccessCode?: string;
   trustProxy?: boolean | number | string;
   rateLimitNow?: () => number;
+  supabaseAuthConfig?: SupabaseAuthConfig;
+  reverseGeocode?: (lat: number, lon: number) => Promise<ReverseGeocodeResult>;
 }) {
   const {
     db,
@@ -149,7 +201,12 @@ export function createApp(options: {
     coordinatorAccessCode,
     trustProxy,
     rateLimitNow,
+    supabaseAuthConfig,
+    reverseGeocode = defaultReverseGeocode,
   } = options;
+
+  const { optionalReporterAuth, requireReporterAuth, verifyBearerToken } =
+    createSupabaseJwtVerifier(supabaseAuthConfig);
 
   if (!fs.existsSync(uploadsDir)) {
     fs.mkdirSync(uploadsDir, { recursive: true });
@@ -262,6 +319,35 @@ export function createApp(options: {
     now: rateLimitNow,
     message: 'Too many file uploads from this IP. Please wait before uploading more files.',
   });
+  const geocodeRateLimiter = createRateLimiter({
+    windowMs: WINDOW_15_MIN_MS,
+    max: 30,
+    now: rateLimitNow,
+    message: 'Too many location lookup requests. Please enter your location manually.',
+  });
+
+  app.get('/api/location/reverse', geocodeRateLimiter, async (req, res) => {
+    const lat = Number(req.query.lat);
+    const lon = Number(req.query.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+      res.status(400).json({ error: 'Valid lat (-90..90) and lon (-180..180) coordinates are required.' });
+      return;
+    }
+
+    try {
+      const geo = await reverseGeocode(lat, lon);
+      res.json(geo);
+    } catch {
+      res.json({
+        formattedAddress: null,
+        locality: null,
+        district: null,
+        state: null,
+        postalCode: null,
+        fallback: true,
+      } satisfies ReverseGeocodeResult);
+    }
+  });
 
   app.get('/api/health', (_req, res) => {
     res.json({
@@ -326,6 +412,8 @@ export function createApp(options: {
       const analysis = await analyzeProblem({
         description: parsed.data.description,
         location: parsed.data.location,
+        locationConfirmed: parsed.data.locationConfirmed,
+        knownAnswers: parsed.data.knownAnswers,
         attachments,
         uploadsDir,
         categoryOverride: parsed.data.categoryOverride,
@@ -456,7 +544,7 @@ export function createApp(options: {
     });
   });
 
-  app.get('/api/attachments/:id', (req, res) => {
+  app.get('/api/attachments/:id', async (req, res) => {
     const att = getAttachmentById(db, req.params.id);
     if (!att) {
       res.status(404).json({ error: 'Attachment not found.' });
@@ -470,6 +558,22 @@ export function createApp(options: {
         const incident = getIncidentByIdOrCode(db, code, false);
         if (incident && incident.id === att.incidentId) {
           authorized = true;
+        }
+      }
+    }
+
+    if (!authorized && att.incidentId) {
+      const authHeader = req.header('authorization');
+      const match = authHeader ? /^Bearer\s+(.+)$/i.exec(authHeader.trim()) : null;
+      if (match?.[1]) {
+        try {
+          const verified = await verifyBearerToken(match[1]);
+          const incident = getIncidentByIdOrCode(db, att.incidentId, false);
+          if (incident && incident.reporterUserId && incident.reporterUserId === verified.userId) {
+            authorized = true;
+          }
+        } catch {
+          // keep authorized = false
         }
       }
     }
@@ -494,7 +598,7 @@ export function createApp(options: {
     res.sendFile(filePath);
   });
 
-  app.post('/api/incidents', (req, res) => {
+  app.post('/api/incidents', optionalReporterAuth, (req, res) => {
     const parsed = CreateIncidentRequestSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
@@ -505,7 +609,7 @@ export function createApp(options: {
     }
 
     try {
-      const created = createIncident(db, parsed.data);
+      const created = createIncident(db, parsed.data, req.reporterAuth?.userId ?? null);
       res.status(201).json(created);
     } catch (err) {
       if (err instanceof AttachmentLinkError) {
@@ -517,10 +621,23 @@ export function createApp(options: {
     }
   });
 
-  app.get('/api/incidents', (req, res) => {
+  app.get('/api/incidents', (req, res, next) => {
     const status = typeof req.query.status === 'string' ? req.query.status : undefined;
     const q = typeof req.query.q === 'string' ? req.query.q : undefined;
     const scope = req.query.scope;
+
+    if (scope === 'mine') {
+      requireReporterAuth(req, res, () => {
+        const incidents = listIncidents(db, {
+          status,
+          q,
+          includeInternal: false,
+          reporterUserId: req.reporterAuth?.userId,
+        });
+        res.json({ incidents });
+      });
+      return;
+    }
 
     if (scope === 'coordinator') {
       if (!resolveConfiguredCode()) {
@@ -630,7 +747,7 @@ export function createApp(options: {
     res.json(updated);
   });
 
-  app.delete('/api/incidents/:id', (req, res) => {
+  app.delete('/api/incidents/:id', optionalReporterAuth, (req, res) => {
     const idParam = String(req.params.id ?? '').trim();
     if (!idParam) {
       res.status(400).json({ error: 'Invalid report ID.' });
@@ -649,9 +766,10 @@ export function createApp(options: {
 
     const coordinatorAuthorized = isCoordinatorAuthorized(req);
     const trackingCode = (headerCode || bodyCode || queryCode || '').trim();
-    if (!coordinatorAuthorized && !trackingCode) {
+    const reporterUserId = req.reporterAuth?.userId ?? null;
+    if (!coordinatorAuthorized && !trackingCode && !reporterUserId) {
       res.status(401).json({
-        error: 'Tracking code or coordinator authorization is required to delete a report.',
+        error: 'Tracking code, reporter sign-in, or coordinator authorization is required to delete a report.',
         code: 'UNAUTHORIZED',
       });
       return;
@@ -660,7 +778,7 @@ export function createApp(options: {
     try {
       const result = coordinatorAuthorized
         ? deleteIncidentByCoordinator(db, idParam, uploadsDir, unlinkFile)
-        : deleteIncidentByReporter(db, idParam, trackingCode, uploadsDir, unlinkFile);
+        : deleteIncidentByReporter(db, idParam, trackingCode, uploadsDir, unlinkFile, reporterUserId);
 
       if (result.outcome === 'not_found') {
         res.status(404).json({ error: 'Report not found.' });

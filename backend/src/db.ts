@@ -131,6 +131,20 @@ const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 3,
+    name: 'add_reporter_user_id_to_incidents',
+    up: (db) => {
+      const cols = db.prepare('PRAGMA table_info(incidents)').all() as Array<{ name: string }>;
+      const colNames = new Set(cols.map((c) => c.name));
+      if (!colNames.has('reporter_user_id')) {
+        db.exec('ALTER TABLE incidents ADD COLUMN reporter_user_id TEXT NULL;');
+      }
+      db.exec(
+        'CREATE INDEX IF NOT EXISTS idx_incidents_reporter_user ON incidents(reporter_user_id);',
+      );
+    },
+  },
 ];
 
 export function createDatabase(dbPath: string): DatabaseSync {
@@ -315,6 +329,7 @@ function mapIncidentRow(
     attachments: getAttachmentsForIncident(db, id, trackingCode),
     status,
     aiSource: String(row.ai_source ?? 'manual'),
+    reporterUserId: row.reporter_user_id ? String(row.reporter_user_id) : null,
     reviewLocked,
     canDelete: status === 'Submitted' && !reviewLocked,
     isTestData: Number(row.is_test_data ?? 0) === 1,
@@ -344,7 +359,11 @@ export class AttachmentLinkError extends Error {
   }
 }
 
-export function createIncident(db: DatabaseSync, input: CreateIncidentRequest): IncidentRecord {
+export function createIncident(
+  db: DatabaseSync,
+  input: CreateIncidentRequest,
+  reporterUserId: string | null = null,
+): IncidentRecord {
   const id = `inc-${crypto.randomUUID()}`;
   const trackingCode = generateTrackingCode(db);
   const now = new Date().toISOString();
@@ -356,8 +375,8 @@ export function createIncident(db: DatabaseSync, input: CreateIncidentRequest): 
       INSERT INTO incidents (
         id, tracking_code, title, category, original_description, ai_summary,
         location, occurred_at, urgency, severity_label, additional_details,
-        answers_json, status, ai_source, is_test_data, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+        answers_json, status, ai_source, reporter_user_id, is_test_data, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
     `).run(
       id,
       trackingCode,
@@ -366,13 +385,14 @@ export function createIncident(db: DatabaseSync, input: CreateIncidentRequest): 
       input.originalDescription,
       input.aiSummary,
       input.location ?? '',
-      input.occurredAt || now,
+      input.occurredAt ?? '',
       input.urgency,
       input.severityLabel,
       input.additionalDetails ?? '',
       JSON.stringify(input.answers ?? {}),
       'Submitted',
       input.aiSource ?? 'manual',
+      reporterUserId ?? null,
       now,
       now,
     );
@@ -398,7 +418,7 @@ export function createIncident(db: DatabaseSync, input: CreateIncidentRequest): 
       id,
       'Submitted',
       `Report confirmed by reporter and assigned tracking reference ${trackingCode}.`,
-      'Guest Reporter',
+      reporterUserId ? 'Authenticated Reporter' : 'Guest Reporter',
       now,
     );
 
@@ -417,13 +437,23 @@ export function createIncident(db: DatabaseSync, input: CreateIncidentRequest): 
 
 export function listIncidents(
   db: DatabaseSync,
-  filters?: { status?: string; q?: string; includeInternal?: boolean; codes?: string[] },
+  filters?: {
+    status?: string;
+    q?: string;
+    includeInternal?: boolean;
+    codes?: string[];
+    reporterUserId?: string;
+  },
 ): IncidentRecord[] {
   const rows = db
     .prepare('SELECT * FROM incidents ORDER BY updated_at DESC, created_at DESC')
     .all() as Record<string, unknown>[];
 
   let results = rows.map((r) => mapIncidentRow(db, r));
+
+  if (filters?.reporterUserId) {
+    results = results.filter((r) => r.reporterUserId === filters.reporterUserId);
+  }
 
   if (filters?.codes) {
     const codeSet = new Set(filters.codes.map((c) => c.toUpperCase()));
@@ -607,6 +637,7 @@ export function deleteIncidentByReporter(
   trackingCode: string,
   uploadsDir: string,
   unlinkFile: (filePath: string) => void = (p) => fs.unlinkSync(p),
+  reporterUserId: string | null = null,
 ): DeleteIncidentResult {
   const normalizedTarget = idOrCode.trim();
   const normalizedCode = trackingCode.trim();
@@ -618,10 +649,16 @@ export function deleteIncidentByReporter(
   try {
     const row = db
       .prepare(
-        'SELECT id, tracking_code, status, review_locked FROM incidents WHERE id = ? OR UPPER(tracking_code) = UPPER(?)',
+        'SELECT id, tracking_code, status, review_locked, reporter_user_id FROM incidents WHERE id = ? OR UPPER(tracking_code) = UPPER(?)',
       )
       .get(normalizedTarget, normalizedTarget) as
-      | { id: string; tracking_code: string; status: string; review_locked: number }
+      | {
+          id: string;
+          tracking_code: string;
+          status: string;
+          review_locked: number;
+          reporter_user_id: string | null;
+        }
       | undefined;
 
     if (!row) {
@@ -629,7 +666,12 @@ export function deleteIncidentByReporter(
       return { outcome: 'not_found' };
     }
 
-    if (!normalizedCode || row.tracking_code.toUpperCase() !== normalizedCode.toUpperCase()) {
+    const codeMatches =
+      Boolean(normalizedCode) && row.tracking_code.toUpperCase() === normalizedCode.toUpperCase();
+    const ownerMatches =
+      Boolean(reporterUserId) && Boolean(row.reporter_user_id) && row.reporter_user_id === reporterUserId;
+
+    if (!codeMatches && !ownerMatches) {
       db.exec('ROLLBACK;');
       return { outcome: 'unauthorized' };
     }

@@ -10,6 +10,7 @@ import { AttachmentPreviewModal } from '../components/AttachmentPreviewModal';
 import { ReporterHeader } from '../components/ReporterHeader';
 import { UrgencyBadge } from '../components/StatusBadge';
 import { useNotifications } from '../context/NotificationContext';
+import { useAuth } from '../context/AuthContext';
 import { useReportDraft } from '../context/ReportContext';
 import { createIncidentApi, uploadFileApi } from '../lib/api';
 import { validateUploadSelection } from '../lib/uploadValidation';
@@ -45,6 +46,7 @@ function deriveTitleFromDescription(description: string): string {
 export function ReportPreview() {
   const navigate = useNavigate();
   const { notify } = useNotifications();
+  const { user, getAccessToken } = useAuth();
   const {
     draft,
     setDescription,
@@ -193,7 +195,8 @@ export function ReportPreview() {
 
     setSubmitting(true);
     try {
-      const created = await createIncidentApi(parsed.data);
+      const token = user ? await getAccessToken() : null;
+      const created = await createIncidentApi(parsed.data, token ?? undefined);
       setSubmittedIncident(created);
       rememberSubmittedCode(created.trackingCode);
       notify({
@@ -273,6 +276,47 @@ export function ReportPreview() {
             AI-generated suggestions.
           </p>
         </div>
+
+        {/* Automatically Collected Metadata */}
+        <section
+          aria-label="Automatically collected information"
+          className="bg-surface-subtle border border-border rounded-xl p-4 sm:p-5 flex flex-col gap-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-label-md text-primary-text font-semibold">
+              Automatically Collected (No Manual Entry Needed)
+            </p>
+            <span className="text-label-sm text-secondary-text">Server-verified on submit</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-body-sm">
+            <div className="rounded-lg bg-surface border border-border p-3">
+              <p className="text-label-sm text-secondary-text">Submission Time</p>
+              <p className="text-primary-text font-medium mt-0.5">
+                Auto-generated ({Intl.DateTimeFormat().resolvedOptions().timeZone || 'Local'})
+              </p>
+            </div>
+            <div className="rounded-lg bg-surface border border-border p-3">
+              <p className="text-label-sm text-secondary-text">Tracking ID</p>
+              <p className="text-primary-text font-mono mt-0.5">Auto-assigned (REC-YYYY-NNNN)</p>
+            </div>
+            <div className="rounded-lg bg-surface border border-border p-3">
+              <p className="text-label-sm text-secondary-text">Reporter Account</p>
+              <p className="text-primary-text font-medium mt-0.5 truncate" title={user?.email ?? 'Anonymous Reporter'}>
+                {user?.email ? `${user.email} (Verified)` : 'Anonymous Reporter'}
+              </p>
+            </div>
+            <div className="rounded-lg bg-surface border border-border p-3">
+              <p className="text-label-sm text-secondary-text">Evidence Metadata</p>
+              <p className="text-primary-text font-medium mt-0.5">
+                {draft.attachments.length === 0
+                  ? 'None attached'
+                  : `${draft.attachments.length} file${draft.attachments.length === 1 ? '' : 's'} (${(
+                      draft.attachments.reduce((acc, a) => acc + a.sizeBytes, 0) / 1024
+                    ).toFixed(1)} KB)`}
+              </p>
+            </div>
+          </div>
+        </section>
 
         {/* Summary Grid */}
         <section className="bg-surface border border-border rounded-xl p-5 sm:p-6 flex flex-col gap-5">
